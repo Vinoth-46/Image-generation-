@@ -3,11 +3,11 @@ import logging
 import asyncio
 import signal
 import traceback
-from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler
+from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler, MessageHandler, filters
 from bot.handlers import (
     start_command, status_command, generate_command, 
     schedule_command, view_schedule_command, clear_schedule_command, 
-    autopost_command, cancel_command, button_callback
+    autopost_command, cancel_command, button_callback, text_message_handler
 )
 from core.config import settings
 import uvicorn
@@ -165,6 +165,7 @@ async def run_bot():
     application.add_handler(CommandHandler('autopost', autopost_command))
     application.add_handler(CommandHandler('cancel', cancel_command))
     application.add_handler(CallbackQueryHandler(button_callback))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_message_handler))
     
     logger.info("Bot is starting...")
     async with application:

@@ -36,6 +36,7 @@ assets/*
 !assets/fonts/
 *.log
 *.sqlite
+*.db
 credentials/
 
 # IDEs

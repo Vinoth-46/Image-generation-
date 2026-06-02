@@ -62,37 +62,37 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.info(f"Database check completed for user {user.id}")
     except Exception as e:
         logger.error(f"Database error in start_command: {e}")
-        # We continue anyway to at least show the welcome message
 
     welcome_text = (
         f"வணக்கம் {user.first_name}! 👋\n\n"
-        "Civil Engineering YouTube Autopilot-க்கு வரவேற்கிறோம்.\n\n"
+        "Live Tech & AI News Infographic Autopilot-க்கு வரவேற்கிறோம்.\n\n"
         "Features:\n"
-        "🚀 Instant Video Generation\n"
-        "📅 Daily Automated Scheduling\n"
-        "🔊 High-Quality Tamil Voice (XTTS-v2)\n\n"
-        "Use /generate to start a video automatically, or /generate <your topic> to generate a custom video on a specific topic. Use /schedule to set daily time."
+        "🚀 Instant Step-by-Step Infographic Generation\n"
+        "📅 Automated Polling (Hourly or Daily Schedule)\n"
+        "🎨 Modern Dark Slate / Neon Accent Rendering\n\n"
+        "Use /generate to fetch breaking news and generate an infographic now. "
+        "Use /schedule hourly to post automated tech news every hour, or /schedule HH:MM for daily updates."
     )
     await update.message.reply_text(welcome_text)
 
 
 async def generate_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Trigger manual generation."""
+    """Trigger manual news carousel generation."""
     if not _is_authorized(update):
         await _reject_unauthorized(update)
         return
     try:
         custom_topic = " ".join(context.args) if context.args else None
         
-        start_msg = "🚀 Starting custom video generation pipeline...\n" if custom_topic else "🚀 Starting automatic video generation pipeline...\n"
+        start_msg = "🚀 Starting custom news carousel pipeline...\n" if custom_topic else "🚀 Starting automatic news carousel pipeline...\n"
         if custom_topic:
             start_msg += f"📌 Topic: {custom_topic}\n"
-        start_msg += "⚠️ Note: Please wait for this to finish before starting another one to avoid AI rate limits (1 video every 2-3 minutes recommended)."
+        start_msg += "⚠️ Note: Polling and rendering a 3-slide visual carousel takes about 10-15 seconds. Please wait."
         
         await update.message.reply_text(start_msg)
         
-        from core.orchestrator import Orchestrator
-        orchestrator = Orchestrator()
+        from core.orchestrator_minimal import OrchestratorMinimal
+        orchestrator = OrchestratorMinimal()
         job_id = await orchestrator.create_job(custom_topic=custom_topic)
         
         # Run in background to avoid bot timeout
@@ -106,17 +106,17 @@ async def generate_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def schedule_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Set daily schedule. Usage: /schedule 10:00"""
+    """Set daily schedule or hourly interval. Usage: /schedule hourly or /schedule 10:00"""
     if not _is_authorized(update):
         await _reject_unauthorized(update)
         return
     if not context.args:
-        await update.message.reply_text("Usage: /schedule HH:MM (e.g., /schedule 09:30)")
+        await update.message.reply_text("Usage: /schedule hourly  OR  /schedule HH:MM (e.g., /schedule 09:30)")
         return
     
-    time_str = context.args[0]
-    if ":" not in time_str:
-        await update.message.reply_text("Invalid time format. Use HH:MM")
+    time_str = context.args[0].lower()
+    if time_str != "hourly" and ":" not in time_str:
+        await update.message.reply_text("Invalid format. Use '/schedule hourly' or '/schedule HH:MM'")
         return
 
     try:
@@ -130,11 +130,22 @@ async def schedule_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await update.message.reply_text("❌ User not found. Please run /start first.")
                 return
             
-            new_schedule = Schedule(user_id=user.id, publish_time=time_str, status="active")
+            recurrence = "hourly" if time_str == "hourly" else "daily"
+            new_schedule = Schedule(user_id=user.id, publish_time=time_str, status="active", recurrence=recurrence)
             session.add(new_schedule)
             await session.commit()
+            await session.refresh(new_schedule)
+            
+            # Reload scheduler job
+            try:
+                scheduler = context.application.bot_data.get("scheduler")
+                if scheduler:
+                    scheduler.add_schedule_job(new_schedule)
+            except Exception as se:
+                logger.error(f"Failed to load new schedule into running service: {se}")
         
-        await update.message.reply_text(f"✅ Daily schedule set for {time_str} IST.")
+        display_text = "every hour on the hour" if time_str == "hourly" else f"daily at {time_str} IST"
+        await update.message.reply_text(f"✅ Infographic schedule configured to run {display_text}.")
     except Exception as e:
         logger.error(f"Error in schedule_command: {e}")
         logger.error(traceback.format_exc())
@@ -231,7 +242,7 @@ async def autopost_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             await session.commit()
         
-        status_text = "🚀 AUTO-POST ENABLED. Videos will be posted to YouTube automatically at the scheduled time." if mode == "on" else "✋ MANUAL MODE ENABLED. You will need to approve videos in Telegram before they post."
+        status_text = "🚀 AUTO-POST ENABLED. Infographics will be broadcasted to Telegram automatically at the scheduled time." if mode == "on" else "✋ MANUAL MODE ENABLED. You will need to approve infographics in Telegram before they broadcast."
         await update.message.reply_text(status_text)
     except Exception as e:
         logger.error(f"Error in autopost_command: {e}")
@@ -287,7 +298,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             job_id = int(query.data.split("_")[1])
             # Clear buttons and set status caption to prevent duplicate clicks
             await query.edit_message_caption(
-                caption="🚀 Approving and starting YouTube upload... Please wait.",
+                caption="🚀 Approving and starting infographic broadcast... Please wait.",
                 reply_markup=None
             )
             
@@ -298,7 +309,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             job_id = int(query.data.split("_")[1])
             # Clear buttons and set status caption
             await query.edit_message_caption(
-                caption="🔄 Video regeneration in progress... A new draft will be sent once rendered.",
+                caption="🔄 Infographic regeneration in progress... A new draft will be sent once rendered.",
                 reply_markup=None
             )
             
@@ -314,11 +325,11 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def _run_upload_and_notify(job_id, chat_id, context, query=None):
-    """Run the upload and send confirmation, updating Telegram message UI in-place."""
+    """Run the carousel broadcast and send confirmation, updating Telegram message UI in-place."""
     try:
-        from core.orchestrator import Orchestrator
-        orchestrator = Orchestrator()
-        video_id = await orchestrator.publish_video(job_id)
+        from core.orchestrator_minimal import OrchestratorMinimal
+        orchestrator = OrchestratorMinimal()
+        success = await orchestrator.publish_video(job_id)
         
         # Retrieve Script/Video metadata for updating the in-place caption
         from sqlalchemy import select
@@ -326,8 +337,7 @@ async def _run_upload_and_notify(job_id, chat_id, context, query=None):
         Database = _get_db()
         
         topic = "Unknown"
-        originality = 0.0
-        file_size_kb = 0
+        slides_count = 0
         
         try:
             async with Database.get_session() as session:
@@ -345,22 +355,19 @@ async def _run_upload_and_notify(job_id, chat_id, context, query=None):
                 
                 if script:
                     topic = script.topic or "Unknown"
-                    score = script.similarity_score if script.similarity_score is not None else 0.0
-                    originality = 1.0 - score
                 
-                if video and video.draft_path and os.path.exists(video.draft_path):
-                    file_size_kb = os.path.getsize(video.draft_path) // 1024
+                if video and video.draft_path:
+                    slide_paths = video.draft_path.split(",")
+                    slides_count = len(slide_paths)
         except Exception as dbe:
             logger.warning(f"Failed to fetch metadata for caption update: {dbe}")
         
-        if video_id:
+        if success:
             new_caption = (
-                f"✅ Video Approved & Published!\n\n"
+                f"✅ Tech Carousel Approved & Broadcasted!\n\n"
                 f"📌 Topic: {topic}\n"
-                f"📊 Originality Score: {originality:.2f}\n"
-                f"📦 File Size: {file_size_kb}KB\n\n"
-                f"🔗 YouTube Link: https://youtu.be/{video_id}\n\n"
-                f"Video has been successfully posted to YouTube!"
+                f"📦 Slides: {slides_count}\n\n"
+                f"Status: Live (Swipeable album broadcasted successfully to all chats)"
             )
             keyboard = [
                 [InlineKeyboardButton("🔄 Regenerate / Post Again", callback_data=f"regen_{job_id}")]
@@ -377,16 +384,16 @@ async def _run_upload_and_notify(job_id, chat_id, context, query=None):
             
             await context.bot.send_message(
                 chat_id=chat_id,
-                text=f"✅ Video Uploaded Successfully!\n\nURL: https://youtu.be/{video_id}\nStatus: Public (Live on YouTube)"
+                text=f"✅ Infographic Carousel Broadcast completed successfully for Job {job_id}."
             )
         else:
             new_caption = (
-                f"❌ YouTube Upload Failed\n\n"
+                f"❌ Infographic Carousel Broadcast Failed\n\n"
                 f"📌 Topic: {topic}\n"
-                f"Please try again or check the server logs."
+                f"Please check server logs."
             )
             keyboard = [
-                [InlineKeyboardButton("🚀 Approve & Post to YouTube", callback_data=f"approve_{job_id}")],
+                [InlineKeyboardButton("🚀 Approve & Broadcast", callback_data=f"approve_{job_id}")],
                 [InlineKeyboardButton("🔄 Regenerate", callback_data=f"regen_{job_id}")]
             ]
             
@@ -398,37 +405,30 @@ async def _run_upload_and_notify(job_id, chat_id, context, query=None):
                     )
                 except Exception as qe:
                     logger.warning(f"Could not edit original message caption: {qe}")
-            
-            await context.bot.send_message(
-                chat_id=chat_id,
-                text=f"❌ YouTube Upload Failed for Job {job_id}. Please review logs."
-            )
     except Exception as e:
         logger.error(f"Error in _run_upload_and_notify: {e}")
         logger.error(traceback.format_exc())
         
-        # Fallback keyboard restore on unhandled exception
         try:
             if query:
                 keyboard = [
-                    [InlineKeyboardButton("🚀 Approve & Post to YouTube", callback_data=f"approve_{job_id}")],
+                    [InlineKeyboardButton("🚀 Approve & Broadcast", callback_data=f"approve_{job_id}")],
                     [InlineKeyboardButton("🔄 Regenerate", callback_data=f"regen_{job_id}")]
                 ]
                 await query.edit_message_caption(
-                    caption=f"❌ Upload Error: {str(e)}",
+                    caption=f"❌ Broadcast Error: {str(e)}",
                     reply_markup=InlineKeyboardMarkup(keyboard)
                 )
         except Exception:
             pass
             
-        await context.bot.send_message(chat_id=chat_id, text=f"❌ Upload error: {str(e)}")
+        await context.bot.send_message(chat_id=chat_id, text=f"❌ Broadcast error: {str(e)}")
 
 
 async def _run_and_notify(job_id, chat_id, context):
-    """Run pipeline with REAL-TIME progress updates via callback."""
-    status_msg = await context.bot.send_message(chat_id=chat_id, text="🔄 Initializing engine...")
+    """Run news generation and rendering pipeline with real-time Telegram progress updates, delivering swipeable albums."""
+    status_msg = await context.bot.send_message(chat_id=chat_id, text="🔄 Initializing Minimalist News Engine...")
     
-    # Track last message to avoid editing with the same text
     last_text = [""]
     
     async def progress_callback(text):
@@ -441,20 +441,20 @@ async def _run_and_notify(job_id, chat_id, context):
                 logger.warning(f"Could not update progress message: {e}")
     
     try:
-        from core.orchestrator import Orchestrator
-        orchestrator = Orchestrator()
+        from core.orchestrator_minimal import OrchestratorMinimal
+        orchestrator = OrchestratorMinimal()
         
         success = await orchestrator.run_pipeline(job_id, progress_callback=progress_callback)
         
         if success:
-            await status_msg.edit_text("📤 Sending video to Telegram...")
+            await status_msg.edit_text("📤 Assembling swipeable carousel album...")
 
             from sqlalchemy import select
             from core.models import ScriptAsset, VideoAsset, Job
+            from telegram import InputMediaPhoto
             Database = _get_db()
 
             async with Database.get_session() as session:
-                # Always fetch LATEST to handle regenerated jobs with multiple rows
                 res_v = await session.execute(
                     select(VideoAsset).where(VideoAsset.job_id == job_id)
                     .order_by(VideoAsset.id.desc()).limit(1)
@@ -472,193 +472,138 @@ async def _run_and_notify(job_id, chat_id, context):
                 )
                 job = res_j.scalar_one_or_none()
 
-            if not video:
-                await status_msg.edit_text("❌ Error: No video asset found in database")
+            if not video or not video.draft_path:
+                await status_msg.edit_text("❌ Error: No image assets found in database")
                 return
 
-            video_path = video.draft_path
-            if not os.path.exists(video_path):
-                await status_msg.edit_text(f"❌ Error: Video file not found at {video_path}")
+            # Split comma separated paths
+            slide_paths = video.draft_path.split(",")
+            slide_paths = [p.strip() for p in slide_paths if p.strip() and os.path.exists(p)]
+            if not slide_paths:
+                await status_msg.edit_text("❌ Error: Slides files not found on disk")
                 return
 
-            file_size = os.path.getsize(video_path)
-            if file_size < 1024:
-                await status_msg.edit_text(f"❌ Error: Video file too small ({file_size} bytes)")
-                return
+            # Parse JSON data
+            try:
+                data = json.loads(script.description)
+                title = data.get("news_title", script.title).upper()
+                title_clean = title.replace("{", "").replace("}", "")
+                summary = data.get("news_summary", script.script_text)
+                category = data.get("category", "General")
+                region = data.get("region", "Global")
+                
+                # Format detailed slide headlines
+                slides_list = data.get("slides", [])
+                details_str = ""
+                for slide in slides_list:
+                    slide_title = slide.get("slide_title", "Details").upper()
+                    headline_raw = slide.get("slide_headline", "")
+                    headline_clean = headline_raw.replace("{", "").replace("}", "")
+                    if headline_clean:
+                        details_str += f"\n📌 *{slide_title}*:\n   • {headline_clean}\n"
+                
+                tags_str = " ".join(data.get("hashtags", []))
+            except Exception:
+                title_clean = script.title.upper().replace("{", "").replace("}", "")
+                summary = script.script_text
+                details_str = ""
+                category = "General"
+                region = "Global"
+                tags_str = ""
 
-            score = script.similarity_score if script and script.similarity_score is not None else 0.0
-            originality = 1.0 - score
-            topic = script.topic if script else "Unknown"
-            
             from core.models import JobState
             is_uploaded = job.state == JobState.UPLOADED if job and job.state else False
 
+            broadcast_caption = (
+                f"⚡ *LATEST NEWS: {title_clean}* ⚡\n\n"
+                f"📂 *Category:* {category}  |  📍 *Region:* {region}\n\n"
+                f"📝 *Summary:* {summary}\n"
+                f"{details_str}\n"
+                f"{tags_str}"
+            )
+
+            # 1. Dispatch Multi-Photo Media Group Carousel Album to Telegram
+            media_group = [InputMediaPhoto(media=open(p, 'rb')) for p in slide_paths]
+            
+            # Send media group preview
+            await context.bot.send_media_group(chat_id=chat_id, media=media_group)
+            
+            # Close media file streams
+            for m in media_group:
+                try:
+                    m.media.close()
+                except:
+                    pass
+
+            # 2. Dispatch Control & Status Message (contains inline keyboard buttons)
             if is_uploaded:
-                youtube_url = video.final_path or "https://youtu.be/Unknown"
-                caption = (
-                    f"🚀 Video Published Automatically (Auto-Post)!\n\n"
-                    f"📌 Topic: {topic}\n"
-                    f"📊 Originality Score: {originality:.2f}\n"
-                    f"📦 File Size: {file_size // 1024}KB\n\n"
-                    f"🔗 YouTube Link: {youtube_url}\n\n"
-                    f"Video has been successfully posted to YouTube!"
+                control_text = (
+                    f"🚀 *TECH CAROUSEL AUTO-POSTED* 🚀\n\n"
+                    f"📰 *Headline:* {title}\n"
+                    f"📂 Category: {category}  •  📍 Region: {region}\n"
+                    f"📦 Slides: {len(slide_paths)}\n\n"
+                    f"Carousel has been successfully broadcasted automatically!"
                 )
                 keyboard = [
                     [InlineKeyboardButton("🔄 Regenerate / Post Again", callback_data=f"regen_{job_id}")]
                 ]
             else:
-                caption = (
-                    f"✅ Video Draft Ready!\n\n"
-                    f"📌 Topic: {topic}\n"
-                    f"📊 Originality Score: {originality:.2f}\n"
-                    f"📦 File Size: {file_size // 1024}KB\n\n"
-                    f"What would you like to do?"
+                control_text = (
+                    f"🎨 *INFOGRAPHIC CAROUSEL READY* 🎨\n\n"
+                    f"📰 *Headline:* {title}\n"
+                    f"📂 Category: {category}  •  📍 Region: {region}\n"
+                    f"📦 Slides: {len(slide_paths)}\n\n"
+                    f"Review the swipable album above. What would you like to do?"
                 )
                 keyboard = [
-                    [InlineKeyboardButton("🚀 Approve & Post to YouTube", callback_data=f"approve_{job_id}")],
+                    [InlineKeyboardButton("🚀 Approve & Broadcast", callback_data=f"approve_{job_id}")],
                     [InlineKeyboardButton("🔄 Regenerate", callback_data=f"regen_{job_id}")]
                 ]
 
-            import asyncio
-            from telegram.error import RetryAfter, BadRequest
-
-            max_retries = 3
-            for attempt in range(max_retries):
-                try:
-                    with open(video_path, 'rb') as v:
-                        await context.bot.send_video(
-                            chat_id=chat_id,
-                            video=v,
-                            caption=caption,
-                            reply_markup=InlineKeyboardMarkup(keyboard),
-                            write_timeout=1200,
-                            read_timeout=1200,
-                            connect_timeout=1200
-                        )
-                    break
-                except (RetryAfter, BadRequest) as e:
-                    err_msg = str(e)
-                    if "Too many requests" in err_msg or isinstance(e, RetryAfter):
-                        retry_delay = getattr(e, 'retry_after', 10)
-                        if attempt == max_retries - 1:
-                            raise
-                        logger.warning(f"Telegram rate limit hit. Retrying in {retry_delay}s... (Attempt {attempt+1}/{max_retries})")
-                        await asyncio.sleep(retry_delay + 1)
-                    else:
-                        raise
-
-            # Send a separate tap-to-copy metadata message for mobile convenience
-            title = script.title if script else "Unknown Title"
-            desc = script.description if script else "No Description"
-            
-            import re
-            
-            eng_desc = desc
-            hindi_title = ""
-            hindi_desc = ""
-            spanish_title = ""
-            spanish_desc = ""
-
-            if "--- HINDI TRANSLATION ---" in desc:
-                parts = desc.split("--- HINDI TRANSLATION ---")
-                eng_desc = parts[0].strip()
-                rest = parts[1]
-                
-                h_part = rest
-                s_part = ""
-                if "--- SPANISH TRANSLATION ---" in rest:
-                    h_part, s_part = rest.split("--- SPANISH TRANSLATION ---")
-                
-                h_part = h_part.strip()
-                h_title_match = re.search(r'TITLE:\s*(.*?)(?=\s*DESC:|$)', h_part, re.DOTALL)
-                h_desc_match = re.search(r'DESC:\s*(.*)', h_part, re.DOTALL)
-                if h_title_match:
-                    hindi_title = h_title_match.group(1).strip()
-                if h_desc_match:
-                    hindi_desc = h_desc_match.group(1).strip()
-                    
-                if s_part:
-                    s_part = s_part.strip()
-                    s_title_match = re.search(r'TITLE:\s*(.*?)(?=\s*DESC:|$)', s_part, re.DOTALL)
-                    s_desc_match = re.search(r'DESC:\s*(.*)', s_part, re.DOTALL)
-                    if s_title_match:
-                        spanish_title = s_title_match.group(1).strip()
-                    if s_desc_match:
-                        spanish_desc = s_desc_match.group(1).strip()
-            
-            def _escape_md(text):
-                """Escape special characters for Telegram Markdown parse mode."""
-                if not text:
-                    return ""
-                # For standard Markdown mode, escape problematic chars inside code blocks
-                # Replace backticks which break code blocks
-                return text.replace("`", "'").replace("*", "").replace("_", " ").replace("[", "(").replace("]", ")")
-            
-            safe_title = _escape_md(title)
-            safe_eng_desc = _escape_md(eng_desc)
-            
-            safe_hindi_title = _escape_md(hindi_title)
-            safe_hindi_desc = _escape_md(hindi_desc)
-            
-            safe_spanish_title = _escape_md(spanish_title)
-            safe_spanish_desc = _escape_md(spanish_desc)
-            
-            metadata_message = (
-                f"📋 *YOUTUBE METADATA* (Tap text to copy)\n\n"
-                f"🇬🇧 *ENGLISH*\n"
-                f"🔹 *Title:*\n`{safe_title}`\n\n"
-                f"🔹 *Description:*\n`{safe_eng_desc}`\n\n"
+            status_card_msg = await context.bot.send_message(
+                chat_id=chat_id,
+                text=control_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode="Markdown"
             )
-            
-            if hindi_title:
-                metadata_message += (
-                    f"🇮🇳 *HINDI (हिन्दी)*\n"
-                    f"🔹 *Title:*\n`{safe_hindi_title}`\n\n"
-                    f"🔹 *Description:*\n`{safe_hindi_desc}`\n\n"
-                )
-                
-            if spanish_title:
-                metadata_message += (
-                    f"🇪🇸 *SPANISH (ESPAÑOL)*\n"
-                    f"🔹 *Title:*\n`{safe_spanish_title}`\n\n"
-                    f"🔹 *Description:*\n`{safe_spanish_desc}`\n\n"
-                )
-            
-            # Trim trailing newlines
-            metadata_message = metadata_message.strip()
+
+            # 3. Send tap-to-copy code block for mobile sharing convenience
+            raw_copy_text = (
+                f"⚡ {title_clean} ⚡\n\n"
+                f"{summary}\n\n"
+            )
+            for slide in slides_list:
+                s_title = slide.get("slide_title", "Details").upper()
+                headline_raw = slide.get("slide_headline", "")
+                headline_clean = headline_raw.replace("{", "").replace("}", "")
+                if headline_clean:
+                    raw_copy_text += f"📌 {s_title}:\n• {headline_clean}\n"
+            raw_copy_text += f"\n{tags_str}"
+
+            def _escape_md(text):
+                return text.replace("`", "'").replace("*", "").replace("_", " ").replace("[", "(").replace("]", ")")
+
+            safe_copy_text = _escape_md(raw_copy_text)
+            copy_message = (
+                f"📋 *TAP-TO-COPY CAROUSEL TEXT*:\n\n"
+                f"`{safe_copy_text}`"
+            )
             
             try:
                 await context.bot.send_message(
                     chat_id=chat_id,
-                    text=metadata_message,
+                    text=copy_message,
                     parse_mode="Markdown"
                 )
             except Exception as me:
-                # Fallback: send without formatting if Markdown still fails
-                logger.warning(f"Markdown metadata message failed: {me}. Sending plain text.")
+                logger.warning(f"Could not send copy message with formatting: {me}")
                 try:
-                    plain_message = (
-                        f"📋 YouTube Metadata (Tap to copy):\n\n"
-                        f"🇬🇧 ENGLISH:\n"
-                        f"🔹 Title:\n{title}\n\n"
-                        f"🔹 Description:\n{eng_desc}\n\n"
+                    await context.bot.send_message(
+                        chat_id=chat_id,
+                        text=f"📋 Plain Text:\n\n{raw_copy_text}"
                     )
-                    if hindi_title:
-                        plain_message += (
-                            f"🇮🇳 HINDI:\n"
-                            f"🔹 Title:\n{hindi_title}\n\n"
-                            f"🔹 Description:\n{hindi_desc}\n\n"
-                        )
-                    if spanish_title:
-                        plain_message += (
-                            f"🇪🇸 SPANISH:\n"
-                            f"🔹 Title:\n{spanish_title}\n\n"
-                            f"🔹 Description:\n{spanish_desc}\n\n"
-                        )
-                    plain_message = plain_message.strip()
-                    await context.bot.send_message(chat_id=chat_id, text=plain_message)
-                except Exception as pe:
-                    logger.error(f"Could not send metadata message at all: {pe}")
+                except Exception:
+                    pass
 
             await status_msg.delete()
         else:
@@ -671,3 +616,38 @@ async def _run_and_notify(job_id, chat_id, context):
             await context.bot.send_message(chat_id=chat_id, text=f"❌ Pipeline error: {str(e)}")
         except Exception:
             pass
+
+async def text_message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Interpret plain text messages as custom news generation topics."""
+    if not _is_authorized(update):
+        await _reject_unauthorized(update)
+        return
+        
+    custom_topic = update.message.text.strip() if update.message and update.message.text else None
+    if not custom_topic:
+        return
+        
+    # Ignore slash commands
+    if custom_topic.startswith("/"):
+        return
+        
+    try:
+        start_msg = (
+            f"🚀 Received custom news topic request!\n"
+            f"📌 Topic: \"{custom_topic}\"\n"
+            f"⚠️ Note: Polling and rendering your premium 4K infographic takes about 10-15 seconds. Please wait."
+        )
+        await update.message.reply_text(start_msg)
+        
+        from core.orchestrator_minimal import OrchestratorMinimal
+        orchestrator = OrchestratorMinimal()
+        job_id = await orchestrator.create_job(custom_topic=custom_topic)
+        
+        # Run in background
+        context.application.create_task(
+            _run_and_notify(job_id, update.effective_chat.id, context)
+        )
+    except Exception as e:
+        logger.error(f"Error in text_message_handler: {e}")
+        logger.error(traceback.format_exc())
+        await update.message.reply_text(f"❌ Failed to start generation: {str(e)}")

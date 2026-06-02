@@ -27,25 +27,43 @@ class SchedulerService:
                 self.add_schedule_job(sched)
 
     def add_schedule_job(self, schedule: Schedule):
-        """Add a single schedule to the running scheduler."""
-        hour, minute = schedule.publish_time.split(":")
+        """Add a single schedule to the running scheduler, supporting daily HH:MM and hourly intervals."""
         job_id = f"schedule_{schedule.id}"
         
         # Remove existing if any
         if self.scheduler.get_job(job_id):
             self.scheduler.remove_job(job_id)
             
-        self.scheduler.add_job(
-            self._run_scheduled_task,
-            CronTrigger(hour=hour, minute=minute),
-            id=job_id,
-            args=[schedule.id]
-        )
-        logger.info(f"Added scheduled task for schedule {schedule.id} at {schedule.publish_time}")
+        if schedule.publish_time == "hourly" or schedule.recurrence == "hourly":
+            self.scheduler.add_job(
+                self._run_scheduled_task,
+                CronTrigger(minute="0"), # Run every hour on the hour
+                id=job_id,
+                args=[schedule.id]
+            )
+            logger.info(f"Added scheduled task for schedule {schedule.id} running HOURLY (every hour on the hour).")
+        else:
+            try:
+                hour, minute = schedule.publish_time.split(":")
+                self.scheduler.add_job(
+                    self._run_scheduled_task,
+                    CronTrigger(hour=hour, minute=minute),
+                    id=job_id,
+                    args=[schedule.id]
+                )
+                logger.info(f"Added scheduled task for schedule {schedule.id} at daily {schedule.publish_time} IST")
+            except Exception as e:
+                logger.error(f"Failed to add schedule HH:MM job {schedule.id}: {e}. Defaulting to hourly trigger.")
+                self.scheduler.add_job(
+                    self._run_scheduled_task,
+                    CronTrigger(minute="0"),
+                    id=job_id,
+                    args=[schedule.id]
+                )
 
     async def _run_scheduled_task(self, schedule_id):
         """The actual task that runs when scheduled, with Telegram notifications."""
-        from core.orchestrator import Orchestrator
+        from core.orchestrator_minimal import OrchestratorMinimal
         logger.info(f"Running scheduled task for schedule {schedule_id}")
         
         # Resolve the user's Telegram ID for notifications
@@ -70,7 +88,7 @@ class SchedulerService:
         if not chat_ids:
             chat_ids = settings.ALLOWED_CHAT_IDS
         
-        orchestrator = Orchestrator()
+        orchestrator = OrchestratorMinimal()
         job_id = await orchestrator.create_job(schedule_id=schedule_id)
         
         # Build a progress callback for Telegram if bot is available
@@ -89,7 +107,7 @@ class SchedulerService:
                 for cid in chat_ids[:1]:
                     await self.bot.send_message(
                         chat_id=cid,
-                        text=f"✅ Scheduled video (Job #{job_id}) is ready! Use /status to check."
+                        text=f"✅ Scheduled infographic carousel (Job #{job_id}) is ready! Use /status to check."
                     )
             except Exception as e:
                 logger.warning(f"Completion notification failed: {e}")
